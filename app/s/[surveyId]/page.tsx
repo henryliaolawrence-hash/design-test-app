@@ -13,87 +13,104 @@ const PURCHASE_INTENT_OPTIONS = [
   "Definitely wouldn’t",
 ] as const;
 
-const BRAND_FEEL_OPTIONS = [
-  "Premium",
-  "Healthy",
-  "Protein-focused",
-  "Authentic",
-  "Modern",
-  "Generic",
-  "Other",
+const FLAVOR_NAMES = {
+  A: "Himalayan Salt",
+  B: "Sweet Chili",
+  C: "Sweet Glaze",
+} as const;
+
+const FLAVOR_PAIRS = [
+  "Himalayan Salt + Sweet Glaze",
+  "Himalayan Salt + Sweet Chili",
+  "Sweet Glaze + Sweet Chili",
+] as const;
+
+const SPICE_OPTIONS = [
+  "I love spicy snacks",
+  "I like some spice",
+  "I usually prefer non-spicy snacks",
+  "I avoid spicy foods",
 ] as const;
 
 type PurchaseIntent = (typeof PURCHASE_INTENT_OPTIONS)[number];
-type BrandFeel = (typeof BRAND_FEEL_OPTIONS)[number];
 
 export default function SurveyPage() {
   const params = useParams();
   const surveyId = (params as any)?.surveyId as string | undefined;
-  const survey = useMemo(() => (surveyId ? SURVEYS[surveyId] : undefined), [surveyId]);
 
-  const [selected, setSelected] = useState<"A" | "B" | "C" | "D" | null>(null);
+  const survey = useMemo(
+    () => (surveyId ? SURVEYS[surveyId] : undefined),
+    [surveyId]
+  );
 
-  // Q2–Q5
-  const [emotionalReason, setEmotionalReason] = useState("");
-  const [clarity, setClarity] = useState("");
-  const [purchaseIntent, setPurchaseIntent] = useState<PurchaseIntent | "">("");
-  const [brandFeels, setBrandFeels] = useState<BrandFeel[]>([]);
-  const [brandOther, setBrandOther] = useState("");
+  const isFlavorSurvey = surveyId === "lumbung-flavors-v1";
 
-  // Optional email capture
+  // Q1
+  const [selected, setSelected] =
+    useState<"A" | "B" | "C" | "D" | null>(null);
+
+  // Q2
+  const [flavorIntent, setFlavorIntent] = useState<
+    Record<string, PurchaseIntent | "">
+  >({
+    "Himalayan Salt": "",
+    "Sweet Chili": "",
+    "Sweet Glaze": "",
+  });
+
+  // Q3
+  const [preferredPair, setPreferredPair] = useState("");
+
+  // Q4
+  const [leastFlavor, setLeastFlavor] = useState("");
+  const [leastFlavorWhy, setLeastFlavorWhy] = useState("");
+
+  // Q5
+  const [spicePreference, setSpicePreference] = useState("");
+
+  // Q6
+  const [overallPurchaseIntent, setOverallPurchaseIntent] =
+    useState<PurchaseIntent | "">("");
+
+  // Q7
+  const [attentionComment, setAttentionComment] = useState("");
+
+  // Optional email
   const [email, setEmail] = useState("");
 
-  // Zoom modal
+  // Zoom
   const [zoomSrc, setZoomSrc] = useState<string | null>(null);
 
+  // Submission
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setError] = useState("");
 
-  // Close zoom on ESC
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       if (e.key === "Escape") setZoomSrc(null);
     }
+
     if (zoomSrc) window.addEventListener("keydown", onKeyDown);
+
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [zoomSrc]);
 
-  function toggleBrandFeel(v: BrandFeel) {
-    setError("");
-
-    setBrandFeels((prev) => {
-      const exists = prev.includes(v);
-      if (exists) {
-        const next = prev.filter((x) => x !== v);
-        if (v === "Other") setBrandOther("");
-        return next;
-      }
-
-      // hard limit: max 2
-      if (prev.length >= 2) {
-        setError("Please select up to 2 brand feels.");
-        return prev;
-      }
-
-      return [...prev, v];
-    });
-  }
-
-  const needsOtherText = brandFeels.includes("Other");
-
   const emailTrim = email.trim();
+
   const emailLooksOk =
-    emailTrim.length === 0 || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailTrim);
+    emailTrim.length === 0 ||
+    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailTrim);
 
   const canSubmit =
     !!selected &&
-    emotionalReason.trim().length > 0 &&
-    clarity.trim().length > 0 &&
-    purchaseIntent !== "" &&
-    brandFeels.length >= 1 &&
-    brandFeels.length <= 2 &&
-    (!needsOtherText || brandOther.trim().length > 0) &&
+    flavorIntent["Himalayan Salt"] !== "" &&
+    flavorIntent["Sweet Chili"] !== "" &&
+    flavorIntent["Sweet Glaze"] !== "" &&
+    preferredPair !== "" &&
+    leastFlavor !== "" &&
+    spicePreference !== "" &&
+    overallPurchaseIntent !== "" &&
     emailLooksOk;
 
   async function onSubmit() {
@@ -101,7 +118,7 @@ export default function SurveyPage() {
       setError(
         !emailLooksOk
           ? "That email doesn’t look valid (or leave it blank)."
-          : "Please complete: Why you chose it, Clarity, Purchase intent, and Brand feel (up to 2). If you chose Other, add text."
+          : "Please complete all required questions."
       );
       return;
     }
@@ -110,29 +127,59 @@ export default function SurveyPage() {
     setError("");
 
     try {
+      const flavorChoice =
+        selected && selected !== "D"
+          ? FLAVOR_NAMES[selected]
+          : "";
+
+      const payload = {
+        test_id: survey!.id,
+
+        // Q1: favorite flavor
+        choice: flavorChoice,
+
+        // Q2: demand by flavor
+        himalayanSaltIntent: flavorIntent["Himalayan Salt"],
+        sweetChiliIntent: flavorIntent["Sweet Chili"],
+        sweetGlazeIntent: flavorIntent["Sweet Glaze"],
+
+        // Q3: preferred 2-flavor portfolio
+        preferredPair,
+
+        // Q4: rejection risk
+        leastFlavor,
+        leastFlavorWhy,
+
+        // Q5: spicy-food diagnostic
+        spicePreference,
+
+        // Q6: overall product demand
+        overallPurchaseIntent,
+
+        // Q7: spontaneous product appeal
+        attentionComment,
+
+        // Optional sample signup
+        email: emailTrim || "",
+
+        // Legacy fields
+        comment: attentionComment,
+        likelihood: overallPurchaseIntent,
+      };
+
       const resp = await fetch("/api/submit", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          test_id: survey!.id,
-          choice: selected,
-
-          // new structured fields
-          emotionalReason,
-          clarity,
-          purchaseIntent,
-          brandFeels,
-          brandOther: needsOtherText ? brandOther : "",
-          email: emailTrim || "",
-
-          // legacy fields (safe to keep)
-          comment: emotionalReason,
-          likelihood: purchaseIntent,
-        }),
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(payload),
       });
 
       const data = await resp.json().catch(() => ({}));
-      if (!resp.ok || data?.ok === false) throw new Error(data?.error || "Submit failed");
+
+      if (!resp.ok || data?.ok === false) {
+        throw new Error(data?.error || "Submit failed");
+      }
 
       setDone(true);
     } catch (e: any) {
@@ -154,12 +201,28 @@ export default function SurveyPage() {
     );
   }
 
+  if (!isFlavorSurvey) {
+    return (
+      <div className="page">
+        <div className="card center">
+          <div className="titlePlain">Survey unavailable</div>
+          <div className="muted">
+            This survey is not currently being run.
+          </div>
+        </div>
+        <style>{css}</style>
+      </div>
+    );
+  }
+
   if (done) {
     return (
       <div className="page">
         <div className="card center">
-          <div className="titlePlain">Thank you!</div>
-          <div className="muted">Your response has been recorded.</div>
+          <div className="titlePlain">Thank you! 🎉</div>
+          <div className="muted">
+            Your response has been recorded.
+          </div>
         </div>
         <style>{css}</style>
       </div>
@@ -168,21 +231,26 @@ export default function SurveyPage() {
 
   return (
     <div className="page">
-      {/* Header (brand-neutral) */}
+      {/* HEADER */}
       <div className="header">
-        <div className="title">You’re Helping Launch Our New Snack 🚀</div>
+        <div className="title">
+          Help Us Pick Our Launch Flavors 🌱
+        </div>
+
         <div className="subtitle">
-          If you saw these on Amazon, which would you be most likely to buy?
+          We’re launching a new crunchy plant-based snack and need your gut reaction.
           <br />
-          <strong>Fast gut reactions are best.</strong>
+          <strong>Takes about 60 seconds.</strong>
         </div>
       </div>
 
-      {/* 1) Choice */}
+      {/* Q1 */}
       <div className="card">
-        <div className="sectionTitle">1) Which design would you buy?</div>
+        <div className="sectionTitle">
+          1) Which flavor would you be MOST excited to try?
+        </div>
 
-        <div className="grid4">
+        <div className="grid3">
           {survey.options.map((opt) => {
             const isSelected = selected === opt.id;
 
@@ -199,7 +267,6 @@ export default function SurveyPage() {
                     e.stopPropagation();
                     setZoomSrc(opt.imageUrl);
                   }}
-                  style={{ cursor: "zoom-in" }}
                 >
                   <div className="zoomHint">Click to zoom</div>
 
@@ -208,13 +275,13 @@ export default function SurveyPage() {
                     alt={opt.label}
                     fill
                     className="img"
-                    sizes="(max-width: 900px) 100vw, 25vw"
+                    sizes="(max-width: 700px) 100vw, 33vw"
                     priority={opt.id === "A"}
                   />
                 </div>
 
                 <div className="tileFooter">
-                  <div className="pill">
+                  <div className="flavorLabel">
                     {opt.label}
                     {isSelected ? <span className="check">✓</span> : null}
                   </div>
@@ -225,91 +292,180 @@ export default function SurveyPage() {
         </div>
       </div>
 
-      {/* 2–5 + email */}
+      {/* Q2 */}
       <div className="card">
-        <div className="sectionTitle">2) Why did you choose this design?</div>
-        <div className="muted" style={{ marginTop: -4, marginBottom: 10 }}>
-          One sentence is enough.
+        <div className="sectionTitle">
+          2) How interested would you be in buying each flavor?
         </div>
+
+        <div className="muted questionHelp">
+          Give us your gut reaction to each one.
+        </div>
+
+        {Object.values(FLAVOR_NAMES).map((flavor) => (
+          <div className="flavorRow" key={flavor}>
+            <div className="flavorRowName">{flavor}</div>
+
+            <select
+              className="input"
+              value={flavorIntent[flavor]}
+              onChange={(e) =>
+                setFlavorIntent((prev) => ({
+                  ...prev,
+                  [flavor]: e.target.value as PurchaseIntent,
+                }))
+              }
+            >
+              <option value="">Select…</option>
+
+              {PURCHASE_INTENT_OPTIONS.map((v) => (
+                <option key={v} value={v}>
+                  {v}
+                </option>
+              ))}
+            </select>
+          </div>
+        ))}
+      </div>
+
+      {/* Q3 */}
+      <div className="card">
+        <div className="sectionTitle">
+          3) If we launched only TWO flavors, which pair would you most want to see?
+        </div>
+
+        <div className="choiceStack">
+          {FLAVOR_PAIRS.map((pair) => (
+            <button
+              key={pair}
+              type="button"
+              className={`choiceButton ${
+                preferredPair === pair ? "choiceButtonActive" : ""
+              }`}
+              onClick={() => setPreferredPair(pair)}
+            >
+              {pair}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Q4 */}
+      <div className="card">
+        <div className="sectionTitle">
+          4) Which flavor would you be LEAST likely to buy?
+        </div>
+
+        <div className="choiceStack">
+          {[
+            "Himalayan Salt",
+            "Sweet Glaze",
+            "Sweet Chili",
+            "I’d happily buy all three",
+          ].map((option) => (
+            <button
+              key={option}
+              type="button"
+              className={`choiceButton ${
+                leastFlavor === option ? "choiceButtonActive" : ""
+              }`}
+              onClick={() => setLeastFlavor(option)}
+            >
+              {option}
+            </button>
+          ))}
+        </div>
+
+        <div className="optionalQuestion">
+          <div className="label">
+            Why? <span className="mutedInline">(optional)</span>
+          </div>
+
+          <input
+            value={leastFlavorWhy}
+            onChange={(e) => setLeastFlavorWhy(e.target.value)}
+            className="input"
+            placeholder="What makes you less interested in this flavor?"
+          />
+        </div>
+      </div>
+
+      {/* Q5 */}
+      <div className="card">
+        <div className="sectionTitle">
+          5) Which statement best describes you?
+        </div>
+
+        <div className="muted questionHelp">
+          Thinking specifically about spicy food.
+        </div>
+
+        <div className="choiceStack">
+          {SPICE_OPTIONS.map((option) => (
+            <button
+              key={option}
+              type="button"
+              className={`choiceButton ${
+                spicePreference === option ? "choiceButtonActive" : ""
+              }`}
+              onClick={() => setSpicePreference(option)}
+            >
+              {option}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Q6 */}
+      <div className="card">
+        <div className="sectionTitle">
+          6) Overall, how likely would you be to buy this product if you saw it for $5.99 on Amazon?
+        </div>
+
+        <div className="choiceStack">
+          {PURCHASE_INTENT_OPTIONS.map((option) => (
+            <button
+              key={option}
+              type="button"
+              className={`choiceButton ${
+                overallPurchaseIntent === option ? "choiceButtonActive" : ""
+              }`}
+              onClick={() => setOverallPurchaseIntent(option)}
+            >
+              {option}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Q7 */}
+      <div className="card">
+        <div className="sectionTitle">
+          7) What caught your attention about this product, if anything?
+        </div>
+
+        <div className="muted questionHelp">
+          Optional — one sentence is enough.
+        </div>
+
         <textarea
-          value={emotionalReason}
-          onChange={(e) => setEmotionalReason(e.target.value)}
+          value={attentionComment}
+          onChange={(e) => setAttentionComment(e.target.value)}
           className="input textarea"
           rows={3}
-          placeholder="What stood out? What felt premium / tasty / trustworthy?"
+          placeholder="What stood out to you?"
         />
+      </div>
 
-        <div className="divider" />
-
-        <div className="sectionTitle">
-          3) Before reading closely, what did you think this product was?
-        </div>
-        <input
-          value={clarity}
-          onChange={(e) => setClarity(e.target.value)}
-          className="input"
-          placeholder='e.g., "chips", "crackers", "protein snack", "not sure"...'
-        />
-
-        <div className="divider" />
-
-        <div className="sectionTitle">
-          4) If this was $5.99 on Amazon, how likely are you to buy it?
-        </div>
-        <select
-          value={purchaseIntent}
-          onChange={(e) => setPurchaseIntent(e.target.value as any)}
-          className="input"
-        >
-          <option value="">Select…</option>
-          {PURCHASE_INTENT_OPTIONS.map((v) => (
-            <option key={v} value={v}>
-              {v}
-            </option>
-          ))}
-        </select>
-
-        <div className="divider" />
-
-        <div className="sectionTitle">
-          5) Based on this packaging alone, what does this brand feel like?{" "}
-          <span className="mutedInline">(Select up to 2)</span>
-        </div>
-
-        <div className="chips">
-          {BRAND_FEEL_OPTIONS.map((v) => {
-            const active = brandFeels.includes(v);
-            return (
-              <button
-                key={v}
-                type="button"
-                className={`chip ${active ? "chipActive" : ""}`}
-                onClick={() => toggleBrandFeel(v)}
-              >
-                {v}
-              </button>
-            );
-          })}
-        </div>
-
-        {needsOtherText ? (
-          <div style={{ marginTop: 12 }}>
-            <label className="label">Other (please specify)</label>
-            <input
-              value={brandOther}
-              onChange={(e) => setBrandOther(e.target.value)}
-              className="input"
-              placeholder="Type your answer…"
-            />
-          </div>
-        ) : null}
-
-        <div className="divider" />
-
+      {/* EMAIL */}
+      <div className="card">
         <div className="giftBox">
-          <div className="giftTitle">🎁 Get early access + free samples when we launch</div>
+          <div className="giftTitle">
+            🎁 Get early access + free samples when we launch
+          </div>
+
           <div className="muted" style={{ marginTop: 6 }}>
-            Optional — leave your email and we’ll reach out to ship samples (for real).
+            Optional — leave your email and we’ll reach out about samples.
           </div>
 
           <input
@@ -323,7 +479,7 @@ export default function SurveyPage() {
           />
 
           {!emailLooksOk ? (
-            <div className="error" style={{ marginTop: 10 }}>
+            <div className="error">
               That email doesn’t look valid (or leave it blank).
             </div>
           ) : null}
@@ -336,29 +492,49 @@ export default function SurveyPage() {
         {error ? <div className="error">{error}</div> : null}
       </div>
 
-      {/* Submit */}
+      {/* SUBMIT */}
       <div className="submitBar">
         <div className="muted" style={{ marginTop: 0 }}>
           {selected ? (
             <>
-              Selected: <span className="strong">{selected}</span>
+              Most excited to try:{" "}
+              <span className="strong">
+                {selected !== "D" ? FLAVOR_NAMES[selected] : ""}
+              </span>
             </>
           ) : (
-            "Select a design to start."
+            "Start with your favorite flavor above."
           )}
         </div>
 
-        <button onClick={onSubmit} disabled={!canSubmit || submitting} className="submitBtn">
+        <button
+          onClick={onSubmit}
+          disabled={!canSubmit || submitting}
+          className="submitBtn"
+        >
           {submitting ? "Submitting…" : "Submit"}
         </button>
       </div>
 
-      {/* Zoom modal */}
+      {/* ZOOM */}
       {zoomSrc && (
-        <div className="zoomOverlay" onClick={() => setZoomSrc(null)}>
-          <div className="zoomContent" onClick={(e) => e.stopPropagation()}>
-            <img src={zoomSrc} className="zoomImage" alt="Zoomed packaging" />
-            <div className="zoomCloseHint">Click outside or press Esc to close</div>
+        <div
+          className="zoomOverlay"
+          onClick={() => setZoomSrc(null)}
+        >
+          <div
+            className="zoomContent"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <img
+              src={zoomSrc}
+              className="zoomImage"
+              alt="Zoomed flavor"
+            />
+
+            <div className="zoomCloseHint">
+              Click outside or press Esc to close
+            </div>
           </div>
         </div>
       )}
@@ -369,22 +545,33 @@ export default function SurveyPage() {
 }
 
 const css = `
-  :root{
-    --bg:#f6f7fb;
-    --card:#ffffff;
-    --text:#111827;
-    --muted:#6b7280;
+  :root {
+    --bg: #f6f7fb;
+    --card: #ffffff;
+    --text: #111827;
+    --muted: #6b7280;
     --border: rgba(17,24,39,0.12);
     --shadow: 0 10px 25px rgba(17,24,39,0.06);
-    --accent:#7c3aed;
-    --accent2:#06b6d4;
+    --accent: #7c3aed;
+    --accent2: #06b6d4;
   }
-  *{ box-sizing:border-box; }
-  body{ margin:0; font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial; background: var(--bg); color: var(--text); }
 
-  .page{ max-width:1180px; margin:0 auto; padding:28px 20px 40px; }
+  * { box-sizing: border-box; }
 
-  .header{
+  body {
+    margin: 0;
+    font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial;
+    background: var(--bg);
+    color: var(--text);
+  }
+
+  .page {
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: 28px 20px 40px;
+  }
+
+  .header {
     background: linear-gradient(135deg, rgba(124,58,237,0.12), rgba(6,182,212,0.10));
     border: 1px solid var(--border);
     border-radius: 18px;
@@ -392,7 +579,8 @@ const css = `
     box-shadow: var(--shadow);
     margin-bottom: 16px;
   }
-  .title{
+
+  .title {
     font-size: 34px;
     font-weight: 950;
     letter-spacing: -0.03em;
@@ -401,26 +589,37 @@ const css = `
     -webkit-background-clip: text;
     -webkit-text-fill-color: transparent;
   }
-  .titlePlain{
+
+  .titlePlain {
     font-size: 24px;
     font-weight: 900;
-    letter-spacing: -0.02em;
-    line-height: 1.1;
   }
-  .subtitle{
+
+  .subtitle {
     margin-top: 10px;
     font-size: 15px;
-    font-weight: 500;
     color: #374151;
     line-height: 1.4;
   }
-  .subtitle strong{ font-weight: 800; }
 
-  .muted{ color:var(--muted); font-size:13px; margin-top:6px; }
-  .mutedInline{ color:var(--muted); font-size:13px; font-weight:650; }
-  .strong{ color:var(--text); font-weight:900; }
+  .muted {
+    color: var(--muted);
+    font-size: 13px;
+    margin-top: 6px;
+  }
 
-  .card{
+  .mutedInline {
+    color: var(--muted);
+    font-size: 13px;
+    font-weight: 650;
+  }
+
+  .strong {
+    color: var(--text);
+    font-weight: 900;
+  }
+
+  .card {
     background: var(--card);
     border: 1px solid var(--border);
     border-radius: 18px;
@@ -428,141 +627,226 @@ const css = `
     box-shadow: var(--shadow);
     margin-top: 14px;
   }
-  .center{ text-align:center; padding: 26px; }
 
-  .sectionTitle{ font-size:15px; font-weight:850; margin-bottom: 10px; }
-  .divider{ height:1px; background: rgba(17,24,39,0.10); margin: 16px 0; }
+  .center {
+    text-align: center;
+    padding: 26px;
+  }
 
-  /* GRID: 1 col mobile, 2 col tablet, 4 col desktop */
-  .grid4{ display:grid; gap:14px; grid-template-columns: 1fr; }
-  @media (min-width: 740px){ .grid4{ grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-  @media (min-width: 980px){ .grid4{ grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+  .sectionTitle {
+    font-size: 15px;
+    font-weight: 850;
+    margin-bottom: 10px;
+  }
 
-  .tile{
-    appearance:none;
+  .questionHelp {
+    margin-top: -4px;
+    margin-bottom: 12px;
+  }
+
+  .grid3 {
+    display: grid;
+    gap: 14px;
+    grid-template-columns: 1fr;
+  }
+
+  @media (min-width: 740px) {
+    .grid3 {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+
+  .tile {
+    appearance: none;
     border: 1px solid var(--border);
     border-radius: 18px;
     background: #fff;
-    overflow:hidden;
-    cursor:pointer;
-    text-align:left;
-    padding:0;
+    overflow: hidden;
+    cursor: pointer;
+    text-align: left;
+    padding: 0;
     transition: transform .08s ease, box-shadow .12s ease, border-color .12s ease;
   }
-  .tile:hover{ transform: translateY(-1px); box-shadow: 0 14px 30px rgba(17,24,39,0.10); }
-  .tileSelected{
+
+  .tile:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 14px 30px rgba(17,24,39,0.10);
+  }
+
+  .tileSelected {
     border-color: rgba(124,58,237,0.6);
     box-shadow: 0 0 0 3px rgba(124,58,237,0.18), 0 14px 30px rgba(17,24,39,0.10);
   }
 
-  .imgWrap{
-    position:relative;
-    width:100%;
-    height:190px;
-    background:#f3f4f6;
+  .imgWrap {
+    position: relative;
+    width: 100%;
+    height: 270px;
+    background: #f3f4f6;
+    cursor: zoom-in;
   }
-  @media (min-width:980px){ .imgWrap{ height:200px; } }
 
-  .zoomHint{
-    position:absolute;
-    top:10px;
-    left:10px;
-    z-index:2;
-    font-size:12px;
-    font-weight:700;
-    color:#111827;
+  .zoomHint {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    z-index: 2;
+    font-size: 12px;
+    font-weight: 700;
+    color: #111827;
     background: rgba(255,255,255,0.85);
     border: 1px solid rgba(17,24,39,0.12);
     padding: 6px 10px;
     border-radius: 999px;
-    backdrop-filter: blur(6px);
   }
 
-  .img{ object-fit: contain; padding: 14px; }
+  .img {
+    object-fit: contain;
+    padding: 14px;
+  }
 
-  .tileFooter{ padding: 12px 12px 14px; text-align:center; }
-  .pill{
-    display:inline-flex; align-items:center; gap:8px;
-    padding: 6px 10px;
+  .tileFooter {
+    padding: 12px 12px 14px;
+    text-align: center;
+  }
+
+  .flavorLabel {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 8px;
+    font-size: 15px;
+    font-weight: 850;
+  }
+
+  .check {
+    display: inline-flex;
+    width: 18px;
+    height: 18px;
     border-radius: 999px;
-    border: 1px solid var(--border);
-    background: rgba(17,24,39,0.03);
-    font-size: 12px;
-    color: var(--muted);
-    margin: 0 auto;
-  }
-  .check{
-    display:inline-flex; width:18px; height:18px; border-radius:999px;
-    align-items:center; justify-content:center;
+    align-items: center;
+    justify-content: center;
     background: rgba(124,58,237,0.14);
     color: var(--accent);
     font-weight: 900;
     font-size: 12px;
   }
 
-  .label{ display:block; font-size:13px; font-weight:700; color:#374151; margin-bottom:8px; }
-  .input{
-    width:100%;
+  .flavorRow {
+    display: grid;
+    grid-template-columns: 180px 1fr;
+    gap: 12px;
+    align-items: center;
+    padding: 9px 0;
+  }
+
+  .flavorRowName {
+    font-size: 14px;
+    font-weight: 800;
+  }
+
+  @media (max-width: 600px) {
+    .flavorRow {
+      grid-template-columns: 1fr;
+      gap: 6px;
+    }
+  }
+
+  .input {
+    width: 100%;
     border-radius: 14px;
     border: 1px solid rgba(17,24,39,0.18);
-    padding: 12px 12px;
+    padding: 12px;
     font-size: 14px;
     outline: none;
     background: #fff;
   }
-  .input:focus{ border-color: rgba(124,58,237,0.55); box-shadow: 0 0 0 3px rgba(124,58,237,0.12); }
-  .textarea{ resize: vertical; }
 
-  .chips{
-    display:flex;
-    flex-wrap: wrap;
-    gap: 10px;
-    margin-top: 6px;
+  .input:focus {
+    border-color: rgba(124,58,237,0.55);
+    box-shadow: 0 0 0 3px rgba(124,58,237,0.12);
   }
-  .chip{
+
+  .textarea {
+    resize: vertical;
+  }
+
+  .choiceStack {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    margin-top: 8px;
+  }
+
+  .choiceButton {
+    width: 100%;
+    text-align: left;
     border: 1px solid rgba(17,24,39,0.16);
-    background: rgba(17,24,39,0.03);
+    background: #fff;
     color: #374151;
-    border-radius: 999px;
-    padding: 9px 12px;
-    font-size: 13px;
+    border-radius: 14px;
+    padding: 12px 14px;
+    font-size: 14px;
     cursor: pointer;
   }
-  .chipActive{
+
+  .choiceButton:hover {
+    background: rgba(124,58,237,0.04);
+  }
+
+  .choiceButtonActive {
     border-color: rgba(124,58,237,0.55);
-    background: rgba(124,58,237,0.12);
+    background: rgba(124,58,237,0.10);
     color: #3b0764;
     font-weight: 800;
   }
 
-  .giftBox{
+  .optionalQuestion {
+    margin-top: 16px;
+  }
+
+  .label {
+    display: block;
+    font-size: 13px;
+    font-weight: 700;
+    color: #374151;
+    margin-bottom: 8px;
+  }
+
+  .giftBox {
     border: 1px dashed rgba(124,58,237,0.35);
     background: linear-gradient(135deg, rgba(124,58,237,0.06), rgba(6,182,212,0.05));
     border-radius: 18px;
     padding: 14px;
   }
-  .giftTitle{
+
+  .giftTitle {
     font-size: 15px;
     font-weight: 900;
-    letter-spacing: -0.01em;
   }
-  .tiny{
+
+  .tiny {
     margin-top: 10px;
     font-size: 12px;
     color: var(--muted);
   }
 
-  .error{ margin-top: 12px; color: #b91c1c; font-size: 13px; font-weight: 700; }
+  .error {
+    margin-top: 12px;
+    color: #b91c1c;
+    font-size: 13px;
+    font-weight: 700;
+  }
 
-  .submitBar{
+  .submitBar {
     margin-top: 16px;
-    background: rgba(255,255,255,0.85);
+    background: rgba(255,255,255,0.90);
     border: 1px solid var(--border);
     border-radius: 18px;
     padding: 14px;
     box-shadow: var(--shadow);
-    display:flex;
-    align-items:center;
+    display: flex;
+    align-items: center;
     justify-content: space-between;
     gap: 12px;
     position: sticky;
@@ -570,8 +854,9 @@ const css = `
     backdrop-filter: blur(10px);
     z-index: 10;
   }
-  .submitBtn{
-    border:none;
+
+  .submitBtn {
+    border: none;
     border-radius: 14px;
     padding: 12px 18px;
     font-size: 14px;
@@ -579,46 +864,44 @@ const css = `
     color: white;
     cursor: pointer;
     background: linear-gradient(135deg, var(--accent), var(--accent2));
-    box-shadow: 0 10px 22px rgba(124,58,237,0.25);
     min-width: 170px;
   }
-  .submitBtn:hover{ filter: brightness(1.02); transform: translateY(-1px); }
-  .submitBtn:disabled{
-    cursor:not-allowed;
+
+  .submitBtn:disabled {
+    cursor: not-allowed;
     background: #e5e7eb;
     color: #9ca3af;
-    box-shadow:none;
-    transform:none;
   }
 
-  /* ZOOM MODAL */
-  .zoomOverlay{
+  .zoomOverlay {
     position: fixed;
     inset: 0;
     background: rgba(0,0,0,0.78);
-    display:flex;
-    align-items:center;
-    justify-content:center;
+    display: flex;
+    align-items: center;
+    justify-content: center;
     z-index: 1000;
     padding: 18px;
   }
-  .zoomContent{
-    max-width: min(1100px, 96vw);
+
+  .zoomContent {
+    max-width: min(1100px,96vw);
     max-height: 92vh;
-    display:flex;
+    display: flex;
     flex-direction: column;
     align-items: center;
     gap: 10px;
   }
-  .zoomImage{
+
+  .zoomImage {
     max-width: 96vw;
     max-height: 86vh;
     object-fit: contain;
     border-radius: 14px;
     box-shadow: 0 20px 60px rgba(0,0,0,0.45);
-    background: rgba(255,255,255,0.04);
   }
-  .zoomCloseHint{
+
+  .zoomCloseHint {
     font-size: 12px;
     color: rgba(255,255,255,0.75);
   }

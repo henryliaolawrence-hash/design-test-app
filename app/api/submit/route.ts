@@ -4,67 +4,82 @@ export async function POST(req: Request) {
   try {
     const body = await req.json();
 
-    // Accept either env var name (so you don't get stuck)
     const webhookUrl =
-      process.env.GOOGLE_WEBHOOK_URL || process.env.GOOGLE_SHEETS_WEBHOOK_URL;
+      process.env.GOOGLE_SHEETS_WEBHOOK_URL ||
+      process.env.GOOGLE_WEBHOOK_URL;
 
     if (!webhookUrl) {
       return NextResponse.json(
-        { ok: false, error: "Missing GOOGLE_WEBHOOK_URL or GOOGLE_SHEETS_WEBHOOK_URL in env" },
+        {
+          ok: false,
+          error:
+            "Missing GOOGLE_WEBHOOK_URL or GOOGLE_SHEETS_WEBHOOK_URL in env",
+        },
         { status: 500 }
       );
     }
 
-    const test_id = String(body?.test_id ?? "");
-    const choice = String(body?.choice ?? "");
-    if (!test_id || !choice) {
-      return NextResponse.json({ ok: false, error: "Missing test_id or choice" }, { status: 400 });
-    }
-
-    // Old fields (backward compatible)
-    const comment = String(body?.comment ?? "");
-    const likelihood = String(body?.likelihood ?? "");
-
-    // New fields
-    const emotionalReason = String(body?.emotionalReason ?? comment ?? "");
-    const clarity = String(body?.clarity ?? "");
-    const purchaseIntent = String(body?.purchaseIntent ?? likelihood ?? "");
-    const brandFeels = Array.isArray(body?.brandFeels) ? body.brandFeels.map(String) : [];
-    const brandOther = String(body?.brandOther ?? "");
-    const email = String(body?.email ?? "");
-
     const payload = {
-      test_id,
-      choice,
-      emotionalReason,
-      clarity,
-      purchaseIntent,
-      brandFeels,
-      brandOther,
-      email,
-      comment,
-      likelihood,
+      test_id: body.test_id || "",
+      choice: body.choice || "",
+
+      // Flavor survey fields
+      himalayanSaltIntent: body.himalayanSaltIntent || "",
+      sweetChiliIntent: body.sweetChiliIntent || "",
+      sweetGlazeIntent: body.sweetGlazeIntent || "",
+      preferredPair: body.preferredPair || "",
+      leastFlavor: body.leastFlavor || "",
+      leastFlavorWhy: body.leastFlavorWhy || "",
+      spicePreference: body.spicePreference || "",
+      overallPurchaseIntent: body.overallPurchaseIntent || "",
+      attentionComment: body.attentionComment || "",
+
+      // Existing packaging / legacy fields
+      emotionalReasoning: body.emotionalReasoning || "",
+      clarity: body.clarity || "",
+      purchaseIntent: body.purchaseIntent || "",
+      brandFeels: body.brandFeels || "",
+      brandOther: body.brandOther || "",
+      email: body.email || "",
+      comment: body.comment || "",
+      likelihood: body.likelihood || "",
     };
 
-    const resp = await fetch(webhookUrl, {
+    const response = await fetch(webhookUrl, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+      },
       body: JSON.stringify(payload),
     });
 
-    const data = await resp.json().catch(() => ({}));
+    const text = await response.text();
 
-    if (!resp.ok || data?.ok === false) {
+    let data: any = {};
+
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = { raw: text };
+    }
+
+    if (!response.ok || data?.ok === false) {
       return NextResponse.json(
-        { ok: false, error: data?.error || `Webhook failed (${resp.status})` },
+        {
+          ok: false,
+          error: data?.error || "Google Sheets webhook failed",
+        },
         { status: 500 }
       );
     }
 
     return NextResponse.json({ ok: true });
-  } catch (err: any) {
+  } catch (error: any) {
     return NextResponse.json(
-      { ok: false, error: err?.message ?? "Unknown error" },
+      {
+        ok: false,
+        error: error?.message || "Submit failed",
+      },
       { status: 500 }
     );
   }
